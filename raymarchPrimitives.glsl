@@ -1,4 +1,9 @@
 
+const int MAX_MARCHING_STEPS = 255;
+const float MIN_DIST = 0.0;
+const float MAX_DIST = 100.0;
+const float EPSILON = 0.0001;
+
 
 /**
  * Signed distance function for a sphere 
@@ -9,12 +14,93 @@ float sphereSDF(vec3 samplePoint, float radius) {
     return length(samplePoint) - radius;
 }
 
+float sdPlane( vec3 p, vec3 n, float h )
+{
+  // n must be normalized
+  return dot(p,n) + h;
+}
+
 /**
  * Signed distance function describing the scene.
  */
 float sceneSDF(vec3 samplePoint) {
-    return sphereSDF(samplePoint, 1.0);
+    return min(sphereSDF(samplePoint, 1.0), sdPlane(samplePoint, vec3(0.0, 1.0, 0.0), 1.0));
 }
+
+/**
+ * Return the normal of the surface at a given point.
+ * 
+ * p: the point on the surface
+ */
+vec3 getNormal(vec3 p) {
+    vec2 e = vec2(EPSILON, 0.0);
+    float d = sceneSDF(p);
+    vec3 n = d - vec3(
+        sceneSDF(p - e.xyy),
+        sceneSDF(p - e.yxy),
+        sceneSDF(p - e.yyx)
+    );
+    return normalize(n);
+}
+
+/**
+ * Return the soft shadow of a point on the surface.
+ * 
+ * ro: the origin of the ray
+ * rd: the direction of the ray
+ * maxt: the maximum distance to march
+ */
+float softShadow(vec3 ro, vec3 rd, float maxt)
+{
+    float t = 0.0;
+    for(int i = 0; i < MAX_MARCHING_STEPS; i++)
+    {
+        float h = sceneSDF(ro + rd * t);
+        if(h < EPSILON)
+            return 0.0; // completamente in ombra
+        t += h;
+        if(t > maxt)
+            break;
+    }
+    return 1.0; // completamente illuminato
+}
+
+
+
+/**
+ * Return the phong illumination of a point on the surface.
+ * 
+ * ambientColor: the ambient color of the surface
+ * diffuseColor: the diffuse color of the surface
+ * specularColor: the specular color of the surface
+ * shininess: the shininess of the surface
+ * p: the point on the surface
+ * cameraPosition: the position of the camera
+ * lightPos: the position of the light
+ * lightIntensity: the intensity of the light
+ */
+vec3 phongIllumination(vec3 ambientColor, vec3 diffuseColor, vec3 specularColor, float shininess, vec3 p, vec3 cameraPosition, vec3 lightPos, vec3 lightIntensity) {
+    vec3 N = getNormal(p);
+    vec3 L = normalize(lightPos - p);
+    vec3 V = normalize(cameraPosition - p);
+    vec3 R = reflect(-L, N);
+
+    float dotLN = max(dot(N, L), 0.0);
+    float dotRV = max(dot(R, V), 0.0);
+
+    float distToLight = length(lightPos - p); // distance to light
+    float shadow = softShadow(
+        p + N * EPSILON * 2.0,
+        L,
+        distToLight
+    );
+
+    vec3 diffuse  = diffuseColor * dotLN;
+    vec3 specular = specularColor * pow(dotRV, shininess);
+
+    return lightIntensity * shadow * (diffuse + specular);
+}
+
 
 /**
  * Return the shortest distance from the camera position to the scene surface along
@@ -28,9 +114,9 @@ float sceneSDF(vec3 samplePoint) {
  */
 float rayMarch(vec3 cameraPosition, vec3 marchingDirection, float start, float end) {
     float depth = start;
-    for (int i = 0; i < 200; i++) {
+    for (int i = 0; i < MAX_MARCHING_STEPS; i++) {
         float dist = sceneSDF(cameraPosition + depth * marchingDirection);
-        if (dist < 0.0001) {
+        if (dist < EPSILON) {
 			return depth;
         }
         depth += dist;
@@ -58,15 +144,32 @@ vec3 rayDirection(float fieldOfView, vec2 size, vec2 fragCoord) {
 
 void mainImage( out vec4 fragColor, in vec2 fragCoord )
 {
-	vec3 dir = rayDirection(45.0, iResolution.xy, fragCoord);
+    vec3 ambientColor = vec3(0.0, 0.0, 0.0);
+    vec3 diffuseColor = vec3(1.0, 1.0 ,0.0);
+    vec3 specularColor = vec3(1.0, 1.0, 1.0);
+    float shininess = 5.0;
+    vec3 dir = rayDirection(45.0, iResolution.xy, fragCoord);
     vec3 cameraPosition = vec3(0.0, 0.0, 8.0);
-    float dist = rayMarch(cameraPosition, dir, 0.0, 100.0);
+    float dist = rayMarch(cameraPosition, dir, MIN_DIST, MAX_DIST);
+    vec3 p = cameraPosition + dist * dir;
+
+    const vec3 ambientLight = 0.5 * vec3(1.0, 1.0, 1.0);
+    vec3 color = ambientLight * ambientColor;
     
-    if (dist > 100.0 - 0.0001) {
+    vec3 lightPos = vec3(2.0 * sin(0.37),
+                          2.0 * cos(0.37),
+                          2.0) + vec3(sin(iTime), 0.0, cos(iTime) );
+    vec3 lightIntensity = vec3(0.4, 0.4, 0.4);
+    
+    color += phongIllumination(ambientColor, diffuseColor, specularColor, shininess, p, cameraPosition,
+                                  lightPos,
+                                  lightIntensity);
+
+    if (dist > MAX_DIST - EPSILON) {
         // Didn't hit anything
-        fragColor = vec4(0.0, 0.0, 0.0, 0.0);
+        fragColor = vec4(0.0, 0.0, 0.1, 0.0);
 		return;
     }
     
-    fragColor = vec4(1.0, 1.0, 0.0, 1.0); //sample color
+    fragColor = vec4(color, 1.0); //sample color
 }
