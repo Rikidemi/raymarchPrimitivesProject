@@ -177,11 +177,44 @@ float rayMarch(vec3 cameraPosition, vec3 marchingDirection, float start, float e
  * fieldOfView: vertical field of view in degrees
  * size: resolution of the output image
  * fragCoord: the x,y coordinate of the pixel in the output image
+ * cameraPos: the position of the camera
+ * target: the point the camera is looking at
  */
-vec3 rayDirection(float fieldOfView, vec2 size, vec2 fragCoord) {
+vec3 rayDirection(float fieldOfView, vec2 size, vec2 fragCoord, vec3 cameraPos, vec3 target) {
     vec2 xy = fragCoord - size / 2.0;
-    float z = size.y / tan(radians(fieldOfView) / 2.0); //z is the distance from the camera to the image plane (tan(fov/2) = (size.y/2) / z)
-    return normalize(vec3(xy, -z));
+    float z = size.y / tan(radians(fieldOfView) / 2.0);
+    
+    //compute the direction of the ray
+    vec3 forward = normalize(target - cameraPos);
+    vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), forward));
+    vec3 up = cross(forward, right);
+    
+    return normalize(xy.x * right + xy.y * up + z * forward);
+}
+
+/**
+ * Return the position of the camera.
+ * 
+ * mouse: the position of the mouse
+ * resolution: the resolution of the output image
+ */
+vec3 getCameraPosition(vec2 mouse, vec2 resolution) {
+    float radius = 8.0;//origin distance from the camera
+    
+    vec2 m = mouse / resolution;//mouse position normalized
+    
+    if (m.x < 0.001 && m.y < 0.001) m = vec2(0.9, 0.6); //default mouse position
+
+    float theta = -m.x * 6.28;
+    float phi = 1.0;
+    
+    radius = mix(15.0, 2.0, m.y);//zoom
+
+    return vec3(
+        radius * sin(phi) * cos(theta),
+        radius * cos(phi),
+        radius * sin(phi) * sin(theta)
+    );
 }
 
 /**
@@ -215,8 +248,10 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
     vec3 diffuseColor = vec3(1.0, 1.0 ,0.0);
     vec3 specularColor = vec3(1.0, 1.0, 1.0);
     float shininess = 5.0;
-    vec3 dir = rayDirection(45.0, iResolution.xy, fragCoord);
-    vec3 cameraPosition = vec3(0.0, 0.0, 8.0);
+    
+    vec3 cameraPosition = getCameraPosition(iMouse.xy, iResolution.xy);
+    vec3 dir = rayDirection(45.0, iResolution.xy, fragCoord, cameraPosition, vec3(0.0, 0.0, 0.0));
+    
     float dist = rayMarch(cameraPosition, dir, MIN_DIST, MAX_DIST);
     
     if (dist > MAX_DIST - EPSILON) {
