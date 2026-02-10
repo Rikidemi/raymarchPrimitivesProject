@@ -10,29 +10,29 @@ const float EPSILON = 0.0001;
 
 /**
  * Signed distance function for a sphere 
- * samplePoint: the center of the sphere
+ * samplePoint: the point to sample
  * radius: the radius of the sphere
  */
 float sphereSDF(vec3 samplePoint, float radius) {
     return length(samplePoint) - radius;
 }
 
-float sdPlane(vec3 p, vec3 n, float h) {
+float sdPlane(vec3 p, vec3 n /*n: the normal of the plane*/, float h /*h: the height of the plane*/) {
     return dot(p, n) + h;
 }
 
-float boxSDF(vec3 p, vec3 b) {
+float boxSDF(vec3 p, vec3 b /*b: the size of the box*/) {
     vec3 d = abs(p) - b;
     return length(max(d, 0.0)) +
            min(max(d.x, max(d.y, d.z)), 0.0);
 }
 
-float cylinderSDF(vec3 p, float r, float h) {
+float cylinderSDF(vec3 p, float r /*r: the radius of the cylinder*/, float h /*h: the height of the cylinder*/) {
     vec2 d = abs(vec2(length(p.xz), p.y)) - vec2(r, h);
     return min(max(d.x, d.y), 0.0) + length(max(d, 0.0));
 }
 
-float torusSDF(vec3 p, vec2 t) {
+float torusSDF(vec3 p, vec2 t /*t: the size of the torus*/) {
     vec2 q = vec2(length(p.xz) - t.x, p.y);
     return length(q) - t.y;
 }
@@ -228,5 +228,5 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
     vec3 p = cameraPosition + dist * dir;
     vec3 color = computeLighting(p, cameraPosition, ambientColor, diffuseColor, specularColor, shininess);
     
-    fragColor = vec4(color, 1.0); //sample color
+    fragColor = vec4(color, 1.0);
 }
