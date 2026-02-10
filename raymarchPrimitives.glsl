@@ -4,6 +4,9 @@ const float MIN_DIST = 0.0;
 const float MAX_DIST = 100.0;
 const float EPSILON = 0.0001;
 
+// =======================================================
+// SDF PRIMITIVE
+// =======================================================
 
 /**
  * Signed distance function for a sphere 
@@ -14,24 +17,58 @@ float sphereSDF(vec3 samplePoint, float radius) {
     return length(samplePoint) - radius;
 }
 
-float sdPlane( vec3 p, vec3 n, float h )
-{
-  // n must be normalized
-  return dot(p,n) + h;
+float sdPlane(vec3 p, vec3 n, float h) {
+    return dot(p, n) + h;
+}
+
+float boxSDF(vec3 p, vec3 b) {
+    vec3 d = abs(p) - b;
+    return length(max(d, 0.0)) +
+           min(max(d.x, max(d.y, d.z)), 0.0);
+}
+
+float cylinderSDF(vec3 p, float r, float h) {
+    vec2 d = abs(vec2(length(p.xz), p.y)) - vec2(r, h);
+    return min(max(d.x, d.y), 0.0) + length(max(d, 0.0));
+}
+
+float torusSDF(vec3 p, vec2 t) {
+    vec2 q = vec2(length(p.xz) - t.x, p.y);
+    return length(q) - t.y;
 }
 
 /**
  * Signed distance function describing the scene.
  */
-float sceneSDF(vec3 samplePoint) {
-    float s1 = sphereSDF(samplePoint + vec3(1.0, 0.0, 0.0), 0.2);
-    float s2 = sphereSDF(samplePoint, 0.3);
-    float s3 = sphereSDF(samplePoint - vec3(1.0, 0.0, 1.0), 0.2);
-    
-    float p1 = sdPlane(samplePoint - vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), 1.0);
-    
-    return min(min(min(s1,s2),s3),p1);
+float sceneSDF(vec3 p) 
+{
+
+    // Spheres
+    float s1 = sphereSDF(p + vec3(1.0, 0.0, 0.0), 0.2);
+    float s2 = sphereSDF(p, 0.3);
+    float s3 = sphereSDF(p - vec3(1.0, 0.0, 1.0), 0.2);
+
+    // Plane
+    float plane = sdPlane(p - vec3(0.0, -1.0, 0.0), vec3(0.0, 1.0, 0.0), 0.0);
+
+    // Box
+    float box = boxSDF(p - vec3(-1.5, -0.5, 0.0), vec3(0.3));
+
+    // Cylinder
+    float cyl = cylinderSDF(p - vec3(1.5, -0.5, 0.0), 0.25, 0.5);
+
+    // Torus
+    float torus = torusSDF(p - vec3(0.0, 0.3, -1.5), vec2(0.5, 0.15));
+
+    return min(
+        min(
+            min(min(s1, s2), s3),
+            min(box, cyl)
+        ),
+        min(torus, plane)
+    );
 }
+
 
 /**
  * Return the normal of the surface at a given point.
