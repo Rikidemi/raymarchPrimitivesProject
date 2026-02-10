@@ -24,7 +24,13 @@ float sdPlane( vec3 p, vec3 n, float h )
  * Signed distance function describing the scene.
  */
 float sceneSDF(vec3 samplePoint) {
-    return min(sphereSDF(samplePoint, 1.0), sdPlane(samplePoint, vec3(0.0, 1.0, 0.0), 1.0));
+    float s1 = sphereSDF(samplePoint + vec3(1.0, 0.0, 0.0), 0.2);
+    float s2 = sphereSDF(samplePoint, 0.3);
+    float s3 = sphereSDF(samplePoint - vec3(1.0, 0.0, 1.0), 0.2);
+    
+    float p1 = sdPlane(samplePoint - vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), 1.0);
+    
+    return min(min(min(s1,s2),s3),p1);
 }
 
 /**
@@ -90,7 +96,7 @@ vec3 phongIllumination(vec3 ambientColor, vec3 diffuseColor, vec3 specularColor,
 
     float distToLight = length(lightPos - p); // distance to light
     float shadow = softShadow(
-        p + N * EPSILON * 2.0,
+        p + N * EPSILON * 2.0, // bias
         L,
         distToLight
     );
@@ -141,18 +147,17 @@ vec3 rayDirection(float fieldOfView, vec2 size, vec2 fragCoord) {
     return normalize(vec3(xy, -z));
 }
 
-
-void mainImage( out vec4 fragColor, in vec2 fragCoord )
-{
-    vec3 ambientColor = vec3(0.0, 0.0, 0.0);
-    vec3 diffuseColor = vec3(1.0, 1.0 ,0.0);
-    vec3 specularColor = vec3(1.0, 1.0, 1.0);
-    float shininess = 5.0;
-    vec3 dir = rayDirection(45.0, iResolution.xy, fragCoord);
-    vec3 cameraPosition = vec3(0.0, 0.0, 8.0);
-    float dist = rayMarch(cameraPosition, dir, MIN_DIST, MAX_DIST);
-    vec3 p = cameraPosition + dist * dir;
-
+/**
+ * Return the color of the pixel after applying lighting.
+ * 
+ * p: the point on the surface
+ * cameraPosition: the position of the camera
+ * ambientColor: the ambient color of the surface
+ * diffuseColor: the diffuse color of the surface
+ * specularColor: the specular color of the surface
+ * shininess: the shininess of the surface
+ */
+vec3 computeLighting(vec3 p, vec3 cameraPosition, vec3 ambientColor, vec3 diffuseColor, vec3 specularColor, float shininess) {
     const vec3 ambientLight = 0.5 * vec3(1.0, 1.0, 1.0);
     vec3 color = ambientLight * ambientColor;
     
@@ -164,12 +169,27 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
     color += phongIllumination(ambientColor, diffuseColor, specularColor, shininess, p, cameraPosition,
                                   lightPos,
                                   lightIntensity);
+    return color;
+}
 
+void mainImage( out vec4 fragColor, in vec2 fragCoord )
+{
+    vec3 ambientColor = vec3(0.0, 0.0, 0.0);
+    vec3 diffuseColor = vec3(1.0, 1.0 ,0.0);
+    vec3 specularColor = vec3(1.0, 1.0, 1.0);
+    float shininess = 5.0;
+    vec3 dir = rayDirection(45.0, iResolution.xy, fragCoord);
+    vec3 cameraPosition = vec3(0.0, 0.0, 8.0);
+    float dist = rayMarch(cameraPosition, dir, MIN_DIST, MAX_DIST);
+    
     if (dist > MAX_DIST - EPSILON) {
         // Didn't hit anything
         fragColor = vec4(0.0, 0.0, 0.1, 0.0);
 		return;
     }
+    
+    vec3 p = cameraPosition + dist * dir;
+    vec3 color = computeLighting(p, cameraPosition, ambientColor, diffuseColor, specularColor, shininess);
     
     fragColor = vec4(color, 1.0); //sample color
 }
