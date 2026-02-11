@@ -70,6 +70,10 @@ float sceneSDF(vec3 p)
 }
 
 
+// =======================================================
+// NORMALS
+// =======================================================
+
 /**
  * Return the normal of the surface at a given point.
  * 
@@ -85,6 +89,11 @@ vec3 getNormal(vec3 p) {
     );
     return normalize(n);
 }
+
+
+// =======================================================
+// SHADOWS
+// =======================================================
 
 /**
  * Return the soft shadow of a point on the surface.
@@ -109,6 +118,9 @@ float softShadow(vec3 ro, vec3 rd, float maxt)
 }
 
 
+// =======================================================
+// PHONG ILLUMINATION
+// =======================================================
 
 /**
  * Return the phong illumination of a point on the surface.
@@ -144,6 +156,35 @@ vec3 phongIllumination(vec3 ambientColor, vec3 diffuseColor, vec3 specularColor,
     return lightIntensity * shadow * (diffuse + specular);
 }
 
+/**
+ * Return the color of the pixel after applying lighting.
+ * 
+ * p: the point on the surface
+ * cameraPosition: the position of the camera
+ * ambientColor: the ambient color of the surface
+ * diffuseColor: the diffuse color of the surface
+ * specularColor: the specular color of the surface
+ * shininess: the shininess of the surface
+ */
+vec3 computeLighting(vec3 p, vec3 cameraPosition, vec3 ambientColor, vec3 diffuseColor, vec3 specularColor, float shininess) {
+    const vec3 ambientLight = 0.5 * vec3(1.0, 1.0, 1.0);
+    vec3 color = ambientLight * ambientColor;
+    
+    vec3 lightPos = vec3(2.0 * sin(0.37),
+                          2.0 * cos(0.37),
+                          2.0);
+    vec3 lightIntensity = vec3(0.4, 0.4, 0.4);
+    
+    color += phongIllumination(ambientColor, diffuseColor, specularColor, shininess, p, cameraPosition,
+                                  lightPos,
+                                  lightIntensity);
+    return color;
+}
+
+
+// =======================================================
+// RAY MARCHING
+// =======================================================
 
 /**
  * Return the shortest distance from the camera position to the scene surface along
@@ -192,6 +233,11 @@ vec3 rayDirection(float fieldOfView, vec2 size, vec2 fragCoord, vec3 cameraPos, 
     return normalize(xy.x * right + xy.y * up + z * forward);
 }
 
+
+// =======================================================
+// CAMERA POSITION
+// =======================================================
+
 /**
  * Return the position of the camera.
  * 
@@ -217,30 +263,6 @@ vec3 getCameraPosition(vec2 mouse, vec2 resolution) {
     );
 }
 
-/**
- * Return the color of the pixel after applying lighting.
- * 
- * p: the point on the surface
- * cameraPosition: the position of the camera
- * ambientColor: the ambient color of the surface
- * diffuseColor: the diffuse color of the surface
- * specularColor: the specular color of the surface
- * shininess: the shininess of the surface
- */
-vec3 computeLighting(vec3 p, vec3 cameraPosition, vec3 ambientColor, vec3 diffuseColor, vec3 specularColor, float shininess) {
-    const vec3 ambientLight = 0.5 * vec3(1.0, 1.0, 1.0);
-    vec3 color = ambientLight * ambientColor;
-    
-    vec3 lightPos = vec3(2.0 * sin(0.37),
-                          2.0 * cos(0.37),
-                          2.0) + vec3(sin(iTime), 0.0, cos(iTime) );
-    vec3 lightIntensity = vec3(0.4, 0.4, 0.4);
-    
-    color += phongIllumination(ambientColor, diffuseColor, specularColor, shininess, p, cameraPosition,
-                                  lightPos,
-                                  lightIntensity);
-    return color;
-}
 
 void mainImage( out vec4 fragColor, in vec2 fragCoord )
 {
