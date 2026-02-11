@@ -5,6 +5,32 @@ const float MAX_DIST = 100.0;
 const float EPSILON = 0.0001;
 
 // =======================================================
+// MATERIAL ID
+// =======================================================
+const int MAT_PLANE = 0;
+const int MAT_SPHERE_RED = 1;
+const int MAT_SPHERE_GREEN = 2;
+const int MAT_SPHERE_BLUE = 3;
+const int MAT_BOX_YELLOW = 4;
+const int MAT_CYL_CYAN = 5;
+const int MAT_TORUS_ORANGE = 6;
+
+// =======================================================
+// STRUCTS
+// =======================================================
+
+struct SDFResult {
+    float dist;
+    int materialID;
+};
+
+struct Material {
+    vec3 diffuse;
+    vec3 specular;
+    float shininess;
+};
+
+// =======================================================
 // SDF PRIMITIVE
 // =======================================================
 
@@ -23,8 +49,7 @@ float sdPlane(vec3 p, vec3 n /*n: the normal of the plane*/, float h /*h: the he
 
 float boxSDF(vec3 p, vec3 b /*b: the size of the box*/) {
     vec3 d = abs(p) - b;
-    return length(max(d, 0.0)) +
-           min(max(d.x, max(d.y, d.z)), 0.0);
+    return length(max(d, 0.0)) + min(max(d.x, max(d.y, d.z)), 0.0);
 }
 
 float cylinderSDF(vec3 p, float r /*r: the radius of the cylinder*/, float h /*h: the height of the cylinder*/) {
@@ -40,33 +65,48 @@ float torusSDF(vec3 p, vec2 t /*t: the size of the torus*/) {
 /**
  * Signed distance function describing the scene.
  */
-float sceneSDF(vec3 p) 
+SDFResult sceneSDF_ID(vec3 p) 
 {
+    SDFResult res;
+    res.dist = MAX_DIST;
+    res.materialID = MAT_PLANE;
+    
+    float d;
 
     // Spheres
-    float s1 = sphereSDF(p + vec3(1.0, 0.0, 0.0), 0.2);
-    float s2 = sphereSDF(p, 0.3);
-    float s3 = sphereSDF(p - vec3(1.0, 0.0, 1.0), 0.2);
+    // Red sphere
+    d = sphereSDF(p + vec3(1.0, 0.0, 0.0), 0.2);
+    if (d < res.dist) { res.dist = d; res.materialID = MAT_SPHERE_RED; }
+
+    // Green sphere
+    d = sphereSDF(p, 0.3);
+    if (d < res.dist) { res.dist = d; res.materialID = MAT_SPHERE_GREEN; }
+    
+    // Blue sphere
+    d = sphereSDF(p - vec3(1.0, 0.0, 1.0), 0.2);
+    if (d < res.dist) { res.dist = d; res.materialID = MAT_SPHERE_BLUE; }
 
     // Plane
-    float plane = sdPlane(p - vec3(0.0, -1.0, 0.0), vec3(0.0, 1.0, 0.0), 0.0);
+    d = sdPlane(p - vec3(0.0, -1.0, 0.0), vec3(0.0, 1.0, 0.0), 0.0);
+    if (d < res.dist) { res.dist = d; res.materialID = MAT_PLANE; }
 
-    // Box
-    float box = boxSDF(p - vec3(-1.5, -0.5, 0.0), vec3(0.3));
+    // Box (Yellow)
+    d = boxSDF(p - vec3(-1.5, -0.5, 0.0), vec3(0.3));
+    if (d < res.dist) { res.dist = d; res.materialID = MAT_BOX_YELLOW; }
 
-    // Cylinder
-    float cyl = cylinderSDF(p - vec3(1.5, -0.5, 0.0), 0.25, 0.5);
+    // Cylinder (Cyan)
+    d = cylinderSDF(p - vec3(1.5, -0.5, 0.0), 0.25, 0.5);
+    if (d < res.dist) { res.dist = d; res.materialID = MAT_CYL_CYAN; }
 
-    // Torus
-    float torus = torusSDF(p - vec3(0.0, 0.3, -1.5), vec2(0.5, 0.15));
+    // Torus (Orange)
+    d = torusSDF(p - vec3(0.0, 0.3, -1.5), vec2(0.5, 0.15));
+    if (d < res.dist) { res.dist = d; res.materialID = MAT_TORUS_ORANGE; }
 
-    return min(
-        min(
-            min(min(s1, s2), s3),
-            min(box, cyl)
-        ),
-        min(torus, plane)
-    );
+    return res;
+}
+
+float sceneSDF(vec3 p) {
+    return sceneSDF_ID(p).dist;
 }
 
 
@@ -82,11 +122,7 @@ float sceneSDF(vec3 p)
 vec3 getNormal(vec3 p) {
     vec2 e = vec2(EPSILON, 0.0);
     float d = sceneSDF(p);
-    vec3 n = d - vec3(
-        sceneSDF(p - e.xyy),
-        sceneSDF(p - e.yxy),
-        sceneSDF(p - e.yyx)
-    );
+    vec3 n = d - vec3(sceneSDF(p - e.xyy), sceneSDF(p - e.yxy), sceneSDF(p - e.yyx));
     return normalize(n);
 }
 
@@ -144,11 +180,7 @@ vec3 phongIllumination(vec3 ambientColor, vec3 diffuseColor, vec3 specularColor,
     float dotRV = max(dot(R, V), 0.0);
 
     float distToLight = length(lightPos - p); // distance to light
-    float shadow = softShadow(
-        p + N * EPSILON * 2.0, // bias
-        L,
-        distToLight
-    );
+    float shadow = softShadow(p + N * EPSILON * 2.0, L, distToLight);
 
     vec3 diffuse  = diffuseColor * dotLN;
     vec3 specular = specularColor * pow(dotRV, shininess);
@@ -156,28 +188,53 @@ vec3 phongIllumination(vec3 ambientColor, vec3 diffuseColor, vec3 specularColor,
     return lightIntensity * shadow * (diffuse + specular);
 }
 
+Material getMaterial(int id) {
+    Material m;
+    // Default
+    m.diffuse = vec3(1.0);
+    m.specular = vec3(1.0);
+    m.shininess = 10.0;
+
+    if (id == MAT_PLANE) {
+        m.diffuse = vec3(0.8);
+        m.specular = vec3(0.1);
+        m.shininess = 5.0;
+    } else if (id == MAT_SPHERE_RED) {
+        m.diffuse = vec3(1.0, 0.0, 0.0);
+        m.shininess = 20.0;
+    } else if (id == MAT_SPHERE_GREEN) {
+        m.diffuse = vec3(0.0, 1.0, 0.0);
+        m.shininess = 20.0;
+    } else if (id == MAT_SPHERE_BLUE) {
+        m.diffuse = vec3(0.0, 0.0, 1.0);
+        m.shininess = 20.0;
+    } else if (id == MAT_BOX_YELLOW) {
+        m.diffuse = vec3(1.0, 1.0, 0.0);
+    } else if (id == MAT_CYL_CYAN) {
+        m.diffuse = vec3(0.0, 1.0, 1.0);
+        m.shininess = 100.0;
+    } else if (id == MAT_TORUS_ORANGE) {
+        m.diffuse = vec3(1.0, 0.5, 0.0);
+        m.shininess = 2.0;
+    }
+    return m;
+}
+
 /**
  * Return the color of the pixel after applying lighting.
  * 
  * p: the point on the surface
  * cameraPosition: the position of the camera
- * ambientColor: the ambient color of the surface
- * diffuseColor: the diffuse color of the surface
- * specularColor: the specular color of the surface
- * shininess: the shininess of the surface
+ * mat: the material of the surface
  */
-vec3 computeLighting(vec3 p, vec3 cameraPosition, vec3 ambientColor, vec3 diffuseColor, vec3 specularColor, float shininess) {
+vec3 computeLighting(vec3 p, vec3 cameraPosition, Material mat) {
     const vec3 ambientLight = 0.5 * vec3(1.0, 1.0, 1.0);
-    vec3 color = ambientLight * ambientColor;
+    vec3 color = ambientLight * mat.diffuse;
     
-    vec3 lightPos = vec3(2.0 * sin(0.37),
-                          2.0 * cos(0.37),
-                          2.0);
+    vec3 lightPos = vec3(2.0 * sin(0.37), 2.0 * cos(0.37), 2.0);
     vec3 lightIntensity = vec3(0.4, 0.4, 0.4);
     
-    color += phongIllumination(ambientColor, diffuseColor, specularColor, shininess, p, cameraPosition,
-                                  lightPos,
-                                  lightIntensity);
+    color += phongIllumination(mat.diffuse, mat.diffuse, mat.specular, mat.shininess, p, cameraPosition, lightPos, lightIntensity);
     return color;
 }
 
@@ -189,26 +246,32 @@ vec3 computeLighting(vec3 p, vec3 cameraPosition, vec3 ambientColor, vec3 diffus
 /**
  * Return the shortest distance from the camera position to the scene surface along
  * the marching direction. If no part of the surface is found between start and end,
- * return end.
+ * return end and materialID -1.
  * 
  * cameraPosition: the camera position, acting as the origin of the ray
  * marchingDirection: the normalized direction to march in
  * start: the starting distance away from the camera
  * end: the max distance away from the camera to march before giving up
  */
-float rayMarch(vec3 cameraPosition, vec3 marchingDirection, float start, float end) {
+SDFResult rayMarch(vec3 cameraPosition, vec3 marchingDirection, float start, float end) {
     float depth = start;
+    SDFResult res;
+    res.dist = end;
+    res.materialID = -1;
+
     for (int i = 0; i < MAX_MARCHING_STEPS; i++) {
-        float dist = sceneSDF(cameraPosition + depth * marchingDirection);
-        if (dist < EPSILON) {
-			return depth;
+        SDFResult sceneRes = sceneSDF_ID(cameraPosition + depth * marchingDirection);
+        if (sceneRes.dist < EPSILON) {
+            res.dist = depth;
+            res.materialID = sceneRes.materialID;
+			return res;
         }
-        depth += dist;
+        depth += sceneRes.dist;
         if (depth >= end) {
-            return end;
+            return res;
         }
     }
-    return end;
+    return res;
 }
             
 
@@ -266,24 +329,21 @@ vec3 getCameraPosition(vec2 mouse, vec2 resolution) {
 
 void mainImage( out vec4 fragColor, in vec2 fragCoord )
 {
-    vec3 ambientColor = vec3(0.0, 0.0, 0.0);
-    vec3 diffuseColor = vec3(1.0, 1.0 ,0.0);
-    vec3 specularColor = vec3(1.0, 1.0, 1.0);
-    float shininess = 5.0;
-    
     vec3 cameraPosition = getCameraPosition(iMouse.xy, iResolution.xy);
     vec3 dir = rayDirection(45.0, iResolution.xy, fragCoord, cameraPosition, vec3(0.0, 0.0, 0.0));
     
-    float dist = rayMarch(cameraPosition, dir, MIN_DIST, MAX_DIST);
+    SDFResult hit = rayMarch(cameraPosition, dir, MIN_DIST, MAX_DIST);
     
-    if (dist > MAX_DIST - EPSILON) {
+    if (hit.dist > MAX_DIST - EPSILON) {
         // Didn't hit anything
         fragColor = vec4(0.0, 0.0, 0.1, 0.0);
 		return;
     }
     
-    vec3 p = cameraPosition + dist * dir;
-    vec3 color = computeLighting(p, cameraPosition, ambientColor, diffuseColor, specularColor, shininess);
+    vec3 p = cameraPosition + hit.dist * dir;
+    Material mat = getMaterial(hit.materialID);
+    
+    vec3 color = computeLighting(p, cameraPosition, mat);
     
     fragColor = vec4(color, 1.0);
 }
