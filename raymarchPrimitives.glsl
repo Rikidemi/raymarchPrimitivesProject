@@ -29,6 +29,8 @@ struct Material {
     vec3 specular;
     float shininess;
     float reflectivity;
+    float transparency;
+    float refractiveIndex;
 };
 
 // =======================================================
@@ -129,6 +131,66 @@ vec3 getNormal(vec3 p) {
 
 
 // =======================================================
+// RAY MARCHING
+// =======================================================
+
+/**
+ * Return the shortest distance from the camera position to the scene surface along
+ * the marching direction. If no part of the surface is found between start and end,
+ * return end and materialID -1.
+ * 
+ * cameraPosition: the camera position, acting as the origin of the ray
+ * marchingDirection: the normalized direction to march in
+ * start: the starting distance away from the camera
+ * end: the max distance away from the camera to march before giving up
+ */
+SDFResult rayMarch(vec3 cameraPosition, vec3 marchingDirection, float start, float end) {
+    float depth = start;
+    SDFResult res;
+    res.dist = end;
+    res.materialID = -1;
+
+    for (int i = 0; i < MAX_MARCHING_STEPS; i++) {
+        SDFResult sceneRes = sceneSDF_ID(cameraPosition + depth * marchingDirection);
+        if (sceneRes.dist < EPSILON) {
+            res.dist = depth;
+            res.materialID = sceneRes.materialID;
+			return res;
+        }
+        depth += sceneRes.dist;
+        if (depth >= end) {
+            return res;
+        }
+    }
+    return res;
+}
+            
+
+/**
+ * Return the normalized direction to march in from the camera position for a single pixel.
+ * 
+ * fieldOfView: vertical field of view in degrees
+ * size: resolution of the output image
+ * fragCoord: the x,y coordinate of the pixel in the output image
+ * cameraPos: the position of the camera
+ * target: the point the camera is looking at
+ */
+vec3 rayDirection(float fieldOfView, vec2 size, vec2 fragCoord, vec3 cameraPos, vec3 target) {
+    vec2 xy = fragCoord - size / 2.0;
+    float z = size.y / tan(radians(fieldOfView) / 2.0);
+    
+    //compute the direction of the ray
+    vec3 forward = normalize(target - cameraPos);
+    vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), forward));
+    vec3 up = cross(forward, right);
+    
+    return normalize(xy.x * right + xy.y * up + z * forward);
+}
+
+
+
+
+// =======================================================
 // SHADOWS
 // =======================================================
 
@@ -196,6 +258,8 @@ Material getMaterial(int id) {
     m.specular = vec3(1.0);
     m.shininess = 10.0;
     m.reflectivity = 0.0;
+    m.transparency = 0.0;
+    m.refractiveIndex = 0.0;
 
     if (id == MAT_PLANE) {
         m.diffuse = vec3(0.8);
@@ -205,9 +269,12 @@ Material getMaterial(int id) {
     } else if (id == MAT_SPHERE_RED) {
         m.diffuse = vec3(1.0, 0.0, 0.0);
         m.shininess = 20.0;
+        m.transparency = 0.5;
+        m.refractiveIndex = 0.5; // Glass-like
     } else if (id == MAT_SPHERE_GREEN) {
         m.diffuse = vec3(0.0, 1.0, 0.0);
         m.shininess = 20.0;
+        m.reflectivity = 0.6;
     } else if (id == MAT_SPHERE_BLUE) {
         m.diffuse = vec3(0.0, 0.0, 1.0);
         m.shininess = 20.0;
@@ -216,7 +283,6 @@ Material getMaterial(int id) {
     } else if (id == MAT_CYL_CYAN) {
         m.diffuse = vec3(0.0, 1.0, 1.0);
         m.shininess = 100.0;
-        m.reflectivity = 0.6;
     } else if (id == MAT_TORUS_ORANGE) {
         m.diffuse = vec3(1.0, 0.5, 0.0);
         m.shininess = 2.0;
@@ -242,63 +308,67 @@ vec3 computeLighting(vec3 p, vec3 cameraPosition, Material mat) {
     return color;
 }
 
-
-// =======================================================
-// RAY MARCHING
-// =======================================================
-
 /**
- * Return the shortest distance from the camera position to the scene surface along
- * the marching direction. If no part of the surface is found between start and end,
- * return end and materialID -1.
- * 
- * cameraPosition: the camera position, acting as the origin of the ray
- * marchingDirection: the normalized direction to march in
- * start: the starting distance away from the camera
- * end: the max distance away from the camera to march before giving up
+ * Return the reflection color.
  */
-SDFResult rayMarch(vec3 cameraPosition, vec3 marchingDirection, float start, float end) {
-    float depth = start;
-    SDFResult res;
-    res.dist = end;
-    res.materialID = -1;
+vec3 computeReflection(vec3 p, vec3 cameraPosition, Material mat) {
+    if (mat.reflectivity <= 0.0) return vec3(0.0);
 
-    for (int i = 0; i < MAX_MARCHING_STEPS; i++) {
-        SDFResult sceneRes = sceneSDF_ID(cameraPosition + depth * marchingDirection);
-        if (sceneRes.dist < EPSILON) {
-            res.dist = depth;
-            res.materialID = sceneRes.materialID;
-			return res;
-        }
-        depth += sceneRes.dist;
-        if (depth >= end) {
-            return res;
-        }
+    vec3 N = getNormal(p);
+    vec3 V = normalize(cameraPosition - p);
+    vec3 reflDir = reflect(-V, N); //reflection ray direction
+    
+    SDFResult rHit = rayMarch(p + N * EPSILON * 2.0, reflDir, 0.0, MAX_DIST); //reflection ray
+    
+    vec3 reflCol = vec4(0.0, 0.0, 0.1, 0.0).rgb; // Background color
+    
+    if (rHit.dist < MAX_DIST - EPSILON) {
+        vec3 rP = (p + N * EPSILON * 2.0) + rHit.dist * reflDir;
+        Material matRef = getMaterial(rHit.materialID);
+        reflCol = computeLighting(rP, p, matRef);
     }
-    return res;
+    
+    return reflCol;
 }
-            
 
 /**
- * Return the normalized direction to march in from the camera position for a single pixel.
- * 
- * fieldOfView: vertical field of view in degrees
- * size: resolution of the output image
- * fragCoord: the x,y coordinate of the pixel in the output image
- * cameraPos: the position of the camera
- * target: the point the camera is looking at
+ * Return the refraction color.
  */
-vec3 rayDirection(float fieldOfView, vec2 size, vec2 fragCoord, vec3 cameraPos, vec3 target) {
-    vec2 xy = fragCoord - size / 2.0;
-    float z = size.y / tan(radians(fieldOfView) / 2.0);
+vec3 computeRefraction(vec3 p, vec3 cameraPosition, Material mat) {
+    if (mat.transparency <= 0.0) return vec3(0.0);
     
-    //compute the direction of the ray
-    vec3 forward = normalize(target - cameraPos);
-    vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), forward));
-    vec3 up = cross(forward, right);
+    vec3 N = getNormal(p);
+    vec3 V = normalize(cameraPosition - p);
     
-    return normalize(xy.x * right + xy.y * up + z * forward);
+    vec3 refrDir = refract(-V, N, mat.refractiveIndex); // Refract ray
+    if (length(refrDir) < 0.001) refrDir = -V;
+
+    vec3 currP = p + refrDir * EPSILON * 50.0; // Move start point slightly inside
+    
+    // Inner Marching: Move through the object until we exit
+    for(int i = 0; i < MAX_MARCHING_STEPS/2 ; i++) { //safe number of steps
+        float d = sceneSDF(currP);
+        if(d > EPSILON) break; // Exited
+        
+        float stepSize = abs(d); //step size is the distance to the surface
+        if(stepSize < EPSILON) stepSize = EPSILON * 2.0; // Ensure progress
+        currP += refrDir * stepSize;
+    }
+
+    // Now march scene from the exit point
+    SDFResult tHit = rayMarch(currP, refrDir, 0.0, MAX_DIST);
+    
+    vec3 refrCol = vec4(0.0, 0.0, 0.1, 0.0).rgb; // Background
+    
+    if (tHit.dist < MAX_DIST - EPSILON) {
+        vec3 tP = currP + tHit.dist * refrDir;
+        Material matRef = getMaterial(tHit.materialID);
+        refrCol = computeLighting(tP, p, matRef);
+    }
+    
+    return refrCol;
 }
+
 
 
 // =======================================================
@@ -353,26 +423,16 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
     // REFLECTION LOGIC
     // =======================================================
     if (mat.reflectivity > 0.0) {
-        vec3 N = getNormal(p);
-        vec3 V = normalize(cameraPosition - p);
-        vec3 reflDir = reflect(-V, N);
-        
-        // Raymarch reflection
-        // Offset start point to avoid self-intersection
-        SDFResult rHit = rayMarch(p + N * EPSILON * 2.0, reflDir, 0.0, MAX_DIST);
-        
-        vec3 reflCol = vec4(0.0, 0.0, 0.1, 0.0).rgb; // Background color
-        
-        if (rHit.dist < MAX_DIST - EPSILON) {
-            vec3 rP = (p + N * EPSILON * 2.0) + rHit.dist * reflDir;
-            Material matRef = getMaterial(rHit.materialID);
-            // Recompute cameraPosition as p for the lighting calculation of the reflection? 
-            // Usually we still use the reflected ray origin or the original camera position depending on the lighting model.
-            // For specular highlights on the reflected object, we often want the 'viewer' to be the surface point p.
-            reflCol = computeLighting(rP, p, matRef); 
-        }
-        
+        vec3 reflCol = computeReflection(p, cameraPosition, mat);
         color = mix(color, reflCol, mat.reflectivity);
+    }
+
+    // =======================================================
+    // REFRACTION LOGIC
+    // =======================================================
+    if (mat.transparency > 0.0) {
+        vec3 refrCol = computeRefraction(p, cameraPosition, mat);
+        color = mix(color, refrCol, mat.transparency);
     }
     
     fragColor = vec4(color, 1.0);
