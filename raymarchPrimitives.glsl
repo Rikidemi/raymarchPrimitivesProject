@@ -24,13 +24,33 @@ struct SDFResult {
     int materialID;
 };
 
+/**
+ * Structure describing the material properties of an object.
+ * 
+ * diffuse: base color of the object
+ * diffuse2: secondary color for mixed materials (e.g. fresnel rim)
+ * specular: color of the specular highlight
+ * shininess: specular exponent (higher = smaller, sharper highlight)
+ * reflectivity: how much the material reflects the environment (0.0 - 1.0)
+ * transparency: how transparent the object is (0.0 - 1.0)
+ * refractiveIndex: index of refraction (IoR) for bending light rays 
+ * useFresnel: flag to enable fresnel effect (0.0 or 1.0)
+ * fresnelPower: power of the fresnel curve (higher = effect only at edges)
+ * fresnelBias: base reflectivity at 0 degrees incidence
+ */
 struct Material {
     vec3 diffuse;
+    vec3 diffuse2;
     vec3 specular;
     float shininess;
     float reflectivity;
     float transparency;
     float refractiveIndex;
+    
+    // Fresnel
+    float useFresnel;
+    float fresnelPower;
+    float fresnelBias;
 };
 
 // =======================================================
@@ -66,7 +86,9 @@ float torusSDF(vec3 p, vec2 t /*t: the size of the torus*/) {
 }
 
 /**
- * Signed distance function describing the scene.
+ * Signed distance function describing the scene and returning the material ID.
+ * 
+ * p: the point to sample
  */
 SDFResult sceneSDF_ID(vec3 p) 
 {
@@ -260,6 +282,11 @@ Material getMaterial(int id) {
     m.reflectivity = 0.0;
     m.transparency = 0.0;
     m.refractiveIndex = 0.0;
+    
+    // Fresnel
+    m.fresnelPower = 5.0;
+    m.fresnelBias = 0.1;
+    m.useFresnel = 0.0;
 
     if (id == MAT_PLANE) {
         m.diffuse = vec3(0.8);
@@ -276,13 +303,19 @@ Material getMaterial(int id) {
         m.shininess = 20.0;
         m.reflectivity = 0.6;
     } else if (id == MAT_SPHERE_BLUE) {
-        m.diffuse = vec3(0.0, 0.0, 1.0);
+        m.diffuse = vec3(0.0, 0.0, 1.0); // Blue Center
+        m.diffuse2 = vec3(0.0, 1.0, 1.0); // Cyan Rim
         m.shininess = 20.0;
+        m.reflectivity = 0.5;
+        m.useFresnel = 1.0;
+        m.fresnelPower = 2.0;
+        m.fresnelBias = 0.1;
     } else if (id == MAT_BOX_YELLOW) {
         m.diffuse = vec3(1.0, 1.0, 0.0);
     } else if (id == MAT_CYL_CYAN) {
         m.diffuse = vec3(0.0, 1.0, 1.0);
         m.shininess = 100.0;
+        m.reflectivity = 0.6;
     } else if (id == MAT_TORUS_ORANGE) {
         m.diffuse = vec3(1.0, 0.5, 0.0);
         m.shininess = 2.0;
@@ -309,7 +342,12 @@ vec3 computeLighting(vec3 p, vec3 cameraPosition, Material mat) {
 }
 
 /**
- * Return the reflection color.
+ * Return the color reflected by the surface at point p.
+ * It casts a secondary ray in the reflection direction.
+ * 
+ * p: the point on the surface
+ * cameraPosition: the position of the camera (viewer)
+ * mat: the material of the surface
  */
 vec3 computeReflection(vec3 p, vec3 cameraPosition, Material mat) {
     if (mat.reflectivity <= 0.0) return vec3(0.0);
@@ -332,7 +370,12 @@ vec3 computeReflection(vec3 p, vec3 cameraPosition, Material mat) {
 }
 
 /**
- * Return the refraction color.
+ * Return the color seen through the transparent object.
+ * It refracts the ray and marches through the object's volume until exit.
+ * 
+ * p: the point on the surface (entry point)
+ * cameraPosition: the position of the camera
+ * mat: the material of the surface
  */
 vec3 computeRefraction(vec3 p, vec3 cameraPosition, Material mat) {
     if (mat.transparency <= 0.0) return vec3(0.0);
@@ -413,9 +456,28 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
         fragColor = vec4(0.0, 0.0, 0.1, 0.0);
 		return;
     }
-    
+
     vec3 p = cameraPosition + hit.dist * dir;
     Material mat = getMaterial(hit.materialID);
+
+    // =======================================================
+    // FRESNEL TERM
+    // =======================================================
+    // Calculate the Fresnel term based on viewing angle.
+    // F_term is close to 1.0 at glancing angles (edges) and close to fresnelBias at facing angles (center).
+    // This term modulates reflection, refraction, and diffuse color mixing.
+    vec3 N = getNormal(p);
+    vec3 V = normalize(cameraPosition - p);
+    
+    float F_term = 0.0;
+    if (mat.useFresnel > 0.5) {
+        float dotNV = clamp(dot(N, V), 0.0, 1.0);
+        F_term = mat.fresnelBias + (1.0 - mat.fresnelBias) * pow(1.0 - dotNV, mat.fresnelPower);
+        F_term = clamp(F_term, 0.0, 1.0);
+        
+        // MIX DIFFUSE COLOR
+        mat.diffuse = mix(mat.diffuse, mat.diffuse2, F_term);
+    }
     
     vec3 color = computeLighting(p, cameraPosition, mat);
 
@@ -424,7 +486,14 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
     // =======================================================
     if (mat.reflectivity > 0.0) {
         vec3 reflCol = computeReflection(p, cameraPosition, mat);
-        color = mix(color, reflCol, mat.reflectivity);
+        
+        float refFactor = mat.reflectivity;
+        if (mat.useFresnel > 0.5) {
+            // Modulate reflectivity with Fresnel
+            refFactor *= F_term;
+        }
+        
+        color = mix(color, reflCol, refFactor);
     }
 
     // =======================================================
@@ -432,7 +501,14 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
     // =======================================================
     if (mat.transparency > 0.0) {
         vec3 refrCol = computeRefraction(p, cameraPosition, mat);
-        color = mix(color, refrCol, mat.transparency);
+        
+        float transFactor = mat.transparency;
+        if (mat.useFresnel > 0.5) {
+            // If it reflects more at glancing angles, it transmits less
+            transFactor *= (1.0 - F_term);
+        }
+        
+        color = mix(color, refrCol, transFactor);
     }
     
     fragColor = vec4(color, 1.0);
