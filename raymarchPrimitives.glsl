@@ -28,6 +28,7 @@ struct Material {
     vec3 diffuse;
     vec3 specular;
     float shininess;
+    float reflectivity;
 };
 
 // =======================================================
@@ -194,11 +195,13 @@ Material getMaterial(int id) {
     m.diffuse = vec3(1.0);
     m.specular = vec3(1.0);
     m.shininess = 10.0;
+    m.reflectivity = 0.0;
 
     if (id == MAT_PLANE) {
         m.diffuse = vec3(0.8);
         m.specular = vec3(0.1);
         m.shininess = 5.0;
+        m.reflectivity = 0.2;
     } else if (id == MAT_SPHERE_RED) {
         m.diffuse = vec3(1.0, 0.0, 0.0);
         m.shininess = 20.0;
@@ -213,6 +216,7 @@ Material getMaterial(int id) {
     } else if (id == MAT_CYL_CYAN) {
         m.diffuse = vec3(0.0, 1.0, 1.0);
         m.shininess = 100.0;
+        m.reflectivity = 0.6;
     } else if (id == MAT_TORUS_ORANGE) {
         m.diffuse = vec3(1.0, 0.5, 0.0);
         m.shininess = 2.0;
@@ -344,6 +348,32 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord )
     Material mat = getMaterial(hit.materialID);
     
     vec3 color = computeLighting(p, cameraPosition, mat);
+
+    // =======================================================
+    // REFLECTION LOGIC
+    // =======================================================
+    if (mat.reflectivity > 0.0) {
+        vec3 N = getNormal(p);
+        vec3 V = normalize(cameraPosition - p);
+        vec3 reflDir = reflect(-V, N);
+        
+        // Raymarch reflection
+        // Offset start point to avoid self-intersection
+        SDFResult rHit = rayMarch(p + N * EPSILON * 2.0, reflDir, 0.0, MAX_DIST);
+        
+        vec3 reflCol = vec4(0.0, 0.0, 0.1, 0.0).rgb; // Background color
+        
+        if (rHit.dist < MAX_DIST - EPSILON) {
+            vec3 rP = (p + N * EPSILON * 2.0) + rHit.dist * reflDir;
+            Material matRef = getMaterial(rHit.materialID);
+            // Recompute cameraPosition as p for the lighting calculation of the reflection? 
+            // Usually we still use the reflected ray origin or the original camera position depending on the lighting model.
+            // For specular highlights on the reflected object, we often want the 'viewer' to be the surface point p.
+            reflCol = computeLighting(rP, p, matRef); 
+        }
+        
+        color = mix(color, reflCol, mat.reflectivity);
+    }
     
     fragColor = vec4(color, 1.0);
 }
