@@ -210,32 +210,30 @@ vec3 rayDirection(float fieldOfView, vec2 size, vec2 fragCoord, vec3 cameraPos, 
 }
 
 
-
-
 // =======================================================
 // SHADOWS
 // =======================================================
 
 /**
- * Return the soft shadow of a point on the surface.
+ * Return the shadow of a point on the surface.
  * 
  * ro: the origin of the ray
  * rd: the direction of the ray
  * maxt: the maximum distance to march
  */
-float softShadow(vec3 ro, vec3 rd, float maxt)
+float computeShadows(vec3 ro, vec3 rd, float maxt)
 {
     float t = 0.0;
     for(int i = 0; i < MAX_MARCHING_STEPS; i++)
     {
         float h = sceneSDF(ro + rd * t);
         if(h < EPSILON)
-            return 0.0; // completamente in ombra
+            return 0.0; //completely in shadow
         t += h;
         if(t > maxt)
             break;
     }
-    return 1.0; // completamente illuminato
+    return 1.0; //completely illuminated
 }
 
 
@@ -265,7 +263,7 @@ vec3 phongIllumination(vec3 ambientColor, vec3 diffuseColor, vec3 specularColor,
     float dotRV = max(dot(R, V), 0.0);
 
     float distToLight = length(lightPos - p); // distance to light
-    float shadow = softShadow(p + N * EPSILON * 2.0, L, distToLight);
+    float shadow = computeShadows(p + N * EPSILON * 2.0, L, distToLight);
 
     vec3 diffuse  = diffuseColor * dotLN;
     vec3 specular = specularColor * pow(dotRV, shininess);
@@ -297,14 +295,14 @@ Material getMaterial(int id) {
         m.diffuse = vec3(1.0, 0.0, 0.0);
         m.shininess = 20.0;
         m.transparency = 0.5;
-        m.refractiveIndex = 0.5; // Glass-like
+        m.refractiveIndex = 0.5;
     } else if (id == MAT_SPHERE_GREEN) {
         m.diffuse = vec3(0.0, 1.0, 0.0);
         m.shininess = 20.0;
         m.reflectivity = 0.6;
     } else if (id == MAT_SPHERE_BLUE) {
-        m.diffuse = vec3(0.0, 0.0, 1.0); // Blue Center
-        m.diffuse2 = vec3(0.0, 1.0, 1.0); // Cyan Rim
+        m.diffuse = vec3(0.0, 0.0, 1.0); 
+        m.diffuse2 = vec3(0.0, 1.0, 1.0); 
         m.shininess = 20.0;
         m.reflectivity = 0.5;
         m.useFresnel = 1.0;
